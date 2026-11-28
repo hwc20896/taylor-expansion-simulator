@@ -1,0 +1,500 @@
+'use strict';
+
+/* ============================== 数学定义 ============================== */
+
+//  DP 建表
+const FACTORIAL = (() => {
+    const table = [1];
+    for (let k = 1; k <= 12; k++) table[k] = table[k - 1] * k;
+    return table;
+})();
+
+/**
+ * 每个基础函数需要提供：
+ *   latex             公式的 LaTeX
+ *   build(u)          传给 GeoGebra 的函数表达式；u 用于把弧度换算成 GeoGebra 当前的角度单位
+ *   derivativeAt(k,a) 第 k 阶导数在 x = a 处的值
+ *   isValidBasePoint  该展开点是否合法
+ *   invalidTip        展开点不合法时的提示（含 LaTeX）
+ */
+const FUNCTIONS = {
+    'sin(x)': {
+        latex: '\\sin x',
+        build: (u) => `sin(x*${u})`,
+        //  \left. \frac{d^n}{dx^n} \sin x \right|_{x=a} = \sin(a + \frac{n\pi}{2})
+        derivativeAt: (k, a) => Math.sin(a + k * Math.PI / 2),
+        isValidBasePoint: () => true,
+    },
+    'cos(x)': {
+        latex: '\\cos x',
+        build: (u) => `cos(x*${u})`,
+        //  \left. \frac{d^n}{dx^n} \cos x \right|_{x=a} = \cos(a + \frac{n\pi}{2})
+        derivativeAt: (k, a) => Math.cos(a + k * Math.PI / 2),
+        isValidBasePoint: () => true,
+    },
+    'ln(x)': {
+        latex: '\\ln x',
+        build: () => 'ln(x)',
+        //  \left. \frac{d^n}{dx^n} \ln x \right|_{x=a} = (-1)^{n-1}\frac{(n-1)!}{a^n}
+        derivativeAt: (k, a) => k === 0
+            ? Math.log(a)
+            : Math.pow(-1, k - 1) * FACTORIAL[k - 1] / Math.pow(a, k),
+        isValidBasePoint: (a) => a > 0,
+        invalidTip: '\\(a\\) 必须大于 0，\\(\\ln x\\) 才能在 \\(x = a\\) 处展开。',
+    },
+    'exp(x)': {
+        latex: 'e^x',
+        build: () => 'e^x',
+        //  \left. \frac{d^n}{dx^n} e^x \right|_{x=a} = e^a
+        derivativeAt: (k, a) => Math.exp(a),
+        isValidBasePoint: () => true,
+    },
+    '1/x': {
+        latex: '\\frac{1}{x}',
+        build: () => '1/x',
+        //  \left. \frac{d^n}{dx^n} \frac{1}{x} \right|_{x=a} = (-1)^n \frac{n!}{a^{n+1}}
+        derivativeAt: (k, a) => Math.pow(-1, k) * FACTORIAL[k] / Math.pow(a, k + 1),
+        isValidBasePoint: (a) => Math.abs(a) > 1e-9,
+        invalidTip: '\\(a\\) 不能为 0，\\(f(x)=\\frac{1}{x}\\) 在 \\(x = 0\\) 处没有定义。',
+    },
+};
+
+//  f(x) 在 x = a 处的 n 阶泰勒多项式系数：c_k = f^{(k)}(a) / k!
+function taylorCoefficients(def, a, n) {
+    const coefficients = [];
+    for (let k = 0; k <= n; k++) {
+        coefficients.push(def.derivativeAt(k, a) / FACTORIAL[k]);
+    }
+    return coefficients;
+}
+
+/* ============================== 数值格式化 ============================== */
+
+//  展开点 a 来自步长为 0.1 的滑动条，最多保留一位小数
+function formatDecimal(value, digits = 1) {
+    const text = Number(value.toFixed(digits)).toString();
+    return text === '-0' ? '0' : text;
+}
+
+//  把正数还原成简单分数（只接受误差极小的结果，避免把无理数显示成奇怪分数）
+function approximateFraction(value, maxDenominator) {
+    let x = value;
+    let h0 = 0, h1 = 1, k0 = 1, k1 = 0;
+
+    for (let i = 0; i < 24; i++) {
+        const integerPart = Math.floor(x);
+        const h2 = integerPart * h1 + h0;
+        const k2 = integerPart * k1 + k0;
+        if (k2 > maxDenominator) return null;
+
+        h0 = h1; h1 = h2;
+        k0 = k1; k1 = k2;
+
+        const rest = x - integerPart;
+        if (rest < 1e-12) break;
+        x = 1 / rest;
+        if (!Number.isFinite(x)) break;
+    }
+
+    if (k1 === 0) return null;
+    if (Math.abs(h1 / k1 - value) > 1e-12 * Math.max(1, value)) return null;
+    return { numerator: h1, denominator: k1 };
+}
+
+//  正数的普通 LaTeX 表示，过大或过小时改用科学计数法
+function numberToLatex(value) {
+    if (value === 0) return '0';
+
+    if (value >= 1e6 || value < 1e-4) {
+        const exponent = Math.floor(Math.log10(value));
+        const mantissa = Number((value / Math.pow(10, exponent)).toPrecision(3));
+        return `${mantissa}\\times 10^{${exponent}}`;
+    }
+    return Number(value.toPrecision(6)).toString();
+}
+
+//  正系数转 LaTeX：优先显示分数，其次小数
+function coefficientToLatex(value, k) {
+    //  形如 1 \cdot x^k 的系数 1 直接省略
+    if (k > 0 && Math.abs(value - 1) < 1e-9) return '';
+
+    //  1/6、1/120、1/3628800 这类倒数形式最常见（阶乘与幂次系数）
+    const reciprocal = 1 / value;
+    const rounded = Math.round(reciprocal);
+    if (rounded > 1 && rounded <= FACTORIAL[7] && Math.abs(reciprocal - rounded) < 1e-9 * rounded) {
+        return `\\frac{1}{${rounded}}`;
+    }
+
+    const fraction = approximateFraction(value, 40320);
+    if (fraction && fraction.denominator > 1) {
+        return `\\frac{${fraction.numerator}}{${fraction.denominator}}`;
+    }
+
+    return numberToLatex(value);
+}
+
+//  (x - a)^k 部分；a = 0 时简写成 x^k
+function powerFactorToLatex(k, a) {
+    if (k === 0) return '';
+
+    let base;
+    if (Math.abs(a) < 1e-12) {
+        base = 'x';
+    } else if (a > 0) {
+        base = `\\left(x - ${formatDecimal(a)}\\right)`;
+    } else {
+        base = `\\left(x + ${formatDecimal(-a)}\\right)`;
+    }
+    return k === 1 ? base : `${base}^{${k}}`;
+}
+
+//  整个泰勒多项式的 LaTeX
+function polynomialToLatex(coefficients, a) {
+    let latex = '';
+    let hasTerm = false;
+
+    coefficients.forEach((coefficient, k) => {
+        if (!Number.isFinite(coefficient) || Math.abs(coefficient) < 1e-12) return;
+
+        const body = coefficientToLatex(Math.abs(coefficient), k) + powerFactorToLatex(k, a);
+        if (!hasTerm) {
+            latex += (coefficient < 0 ? '-' : '') + body;
+            hasTerm = true;
+        } else {
+            latex += (coefficient < 0 ? ' - ' : ' + ') + body;
+        }
+    });
+
+    return hasTerm ? latex : '0';
+}
+
+//  数字变 GeoGebra 能直接解析的写法（避免科学计数法带来兼容问题）
+function geogebraNumber(value) {
+    const text = value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
+    return text === '-0' || text === '' ? '0' : text;
+}
+
+//  整个泰勒多项式的 GeoGebra 表达式
+function polynomialToGeoGebra(coefficients, a) {
+    const aText = geogebraNumber(a);
+    const parts = [];
+
+    coefficients.forEach((coefficient, k) => {
+        if (!Number.isFinite(coefficient) || Math.abs(coefficient) < 1e-12) return;
+
+        let factor = '';
+        if (k > 0) {
+            const base = Math.abs(a) < 1e-12
+                ? 'x'
+                : a > 0 ? `(x-${aText})` : `(x+${geogebraNumber(-a)})`;
+            factor = k === 1 ? base : `${base}^${k}`;
+        }
+
+        if (k === 0) {
+            parts.push(geogebraNumber(coefficient));
+        } else if (Math.abs(Math.abs(coefficient) - 1) < 1e-12) {
+            parts.push(`${coefficient < 0 ? '-' : ''}${factor}`);
+        } else {
+            parts.push(`${geogebraNumber(coefficient)}*${factor}`);
+        }
+    });
+
+    if (parts.length === 0) return '0';
+    return parts
+        .map((term, index) => (index === 0 ? term : `${term.startsWith('-') ? '-' : '+'} ${term.replace(/^-/, '')}`))
+        .join(' ');
+}
+
+/* ============================== 页面状态 ============================== */
+
+const state = {
+    key: 'sin(x)',
+    a: 0,
+    n: 0,
+};
+
+let ggb = null;
+//  GeoGebra 画板的基准尺寸，窗口变化时据此做等比缩放
+let appletBase = null;
+//  GeoGebra 角度制时，sin/cos 的参数需要乘上 180/pi
+let trigScale = 1;
+let frameId = null;
+let resizeTimer = null;
+
+const els = {};
+
+function cacheElements() {
+    els.aSlider = document.getElementById('a-slider');
+    els.nSlider = document.getElementById('n-slider');
+    els.aValue = document.getElementById('a-value');
+    els.nValue = document.getElementById('n-value');
+    els.equation = document.getElementById('equation');
+    els.specificEquation = document.getElementById('specific-equation');
+    els.tip = document.getElementById('equation-tip');
+    els.originalName = document.getElementById('original-func-name');
+    els.transformedName = document.getElementById('transformed-func-name');
+    els.resetButton = document.getElementById('reset-btn');
+    els.buttons = Array.from(document.querySelectorAll('.func-btn'));
+    els.graphHost = document.getElementById('ggb-element');
+    els.graphWrapper = document.querySelector('.graph-wrapper');
+    els.loading = document.getElementById('graph-loading');
+}
+
+function renderMath(element) {
+    if (!element || typeof window.renderMathInElement !== 'function') return;
+    window.renderMathInElement(element, {
+        delimiters: [
+            { left: '$$', right: '$$', display: true },
+            { left: '\\[', right: '\\]', display: true },
+            { left: '\\(', right: '\\)', display: false },
+        ],
+        throwOnError: false,
+    });
+}
+
+function render() {
+    const def = FUNCTIONS[state.key];
+    const valid = def.isValidBasePoint(state.a);
+
+    els.aValue.textContent = formatDecimal(state.a);
+    els.nValue.textContent = String(state.n);
+
+    els.equation.innerHTML = `$$f(x) = ${def.latex}$$`;
+    renderMath(els.equation);
+
+    if (valid) {
+        const coefficients = taylorCoefficients(def, state.a, state.n);
+        els.specificEquation.hidden = false;
+        els.specificEquation.innerHTML =
+            `$$P_{${state.n}}(x) = ${polynomialToLatex(coefficients, state.a)}$$`;
+        renderMath(els.specificEquation);
+
+        els.tip.hidden = true;
+        els.tip.innerHTML = '';
+    } else {
+        els.specificEquation.hidden = true;
+        els.specificEquation.innerHTML = '';
+        els.tip.hidden = false;
+        els.tip.innerHTML = def.invalidTip;
+        renderMath(els.tip);
+    }
+
+    els.originalName.innerHTML = `原始：&nbsp;\\(y = ${def.latex}\\)`;
+    els.transformedName.innerHTML = `泰勒多项式拟合：&nbsp;\\(T_{${state.n}}(x)\\)`;
+    renderMath(els.originalName);
+    renderMath(els.transformedName);
+}
+
+function scheduleUpdate() {
+    if (frameId !== null) return;
+    frameId = requestAnimationFrame(() => {
+        frameId = null;
+        render();
+        syncGeoGebra();
+    });
+}
+
+function selectFunction(key) {
+    if (!FUNCTIONS[key]) return;
+
+    state.key = key;
+    els.buttons.forEach((button) => {
+        button.classList.toggle('active', button.dataset.func === key);
+    });
+
+    //  切换到 ln、1/x 时，如果当前展开点不合法，自动挪到一个可用位置
+    if (!FUNCTIONS[key].isValidBasePoint(state.a)) {
+        state.a = 1;
+        els.aSlider.value = '1';
+    }
+    scheduleUpdate();
+}
+
+function resetAll() {
+    state.key = 'sin(x)';
+    state.a = 0;
+    state.n = 0;
+    els.aSlider.value = '0';
+    els.nSlider.value = '0';
+    els.buttons.forEach((button) => {
+        button.classList.toggle('active', button.dataset.func === state.key);
+    });
+    scheduleUpdate();
+}
+
+/* ============================== GeoGebra ============================== */
+
+function measureElement(element) {
+    const rect = element.getBoundingClientRect();
+    return {
+        width: Math.max(Math.round(rect.width), 240),
+        height: Math.max(Math.round(rect.height), 240),
+    };
+}
+
+//  GeoGebra 默认的自动缩放会回写基准尺寸，缩小后再放大就会算错，
+//  所以固定基准尺寸，由我们自己按容器等比缩放
+function fitApplet() {
+    if (!appletBase) return;
+
+    const host = els.graphHost;
+    const scaler = host.querySelector('.applet_scaler');
+    if (!scaler) return;
+
+    const rect = els.graphWrapper.getBoundingClientRect();
+    const scale = Math.min(rect.width / appletBase.width, rect.height / appletBase.height);
+
+    scaler.style.transformOrigin = '0 0';
+    scaler.style.transform = `scale(${scale})`;
+    host.style.width = `${Math.round(appletBase.width * scale)}px`;
+    host.style.height = `${Math.round(appletBase.height * scale)}px`;
+}
+
+//  GeoGebra 默认可能用角度制，用 sin(1) 试探一下当前单位
+function detectTrigScale(api) {
+    api.evalCommand('ggbAngleProbe = sin(1)');
+    let value = NaN;
+    if (api.exists('ggbAngleProbe')) {
+        value = api.getValue('ggbAngleProbe');
+        api.deleteObject('ggbAngleProbe');
+    }
+
+    if (Number.isFinite(value) && Math.abs(value - Math.sin(1)) < 1e-6) return 1;
+    if (Number.isFinite(value) && Math.abs(value - Math.sin(Math.PI / 180)) < 1e-6) {
+        return 180 / Math.PI;
+    }
+    return 1;
+}
+
+function applyInitialView(api) {
+    const { width, height } = measureElement(els.graphWrapper);
+    const halfX = 6;
+    const halfY = halfX * height / width;
+    api.setCoordSystem(-halfX, halfX, -halfY, halfY);
+}
+
+function onAppletReady(api) {
+    ggb = api;
+
+    // graphing 应用默认展示左侧代数视图（f、T、A 的列表），这里强制只保留绘图视图
+    api.setPerspective('G');
+
+    if (els.loading) {
+        els.loading.remove();
+        els.loading = null;
+    }
+
+    trigScale = detectTrigScale(api);
+    api.setAxesVisible(true, true);
+    api.setGridVisible(true);
+    applyInitialView(api);
+    fitApplet();
+    syncGeoGebra();
+}
+
+function createApplet() {
+    if (typeof GGBApplet === 'undefined') {
+        if (els.loading) {
+            els.loading.textContent = 'GeoGebra 加载失败，请检查网络后刷新页面。';
+        }
+        return;
+    }
+
+    const { width, height } = measureElement(els.graphWrapper);
+    appletBase = { width, height };
+    const applet = new GGBApplet({
+        appName: 'graphing',
+        width,
+        height,
+        language: 'zh_CN',
+        perspective: 'G',
+        showMenuBar: false,
+        showToolBar: false,
+        showAlgebraInput: false,
+        showZoomButtons: true,
+        showResetIcon: false,
+        showFullscreenButton: false,
+        showStartTooltip: false,
+        showSuggestionButtons: false,
+        enableRightClick: false,
+        enableLabelDrags: false,
+        enableShiftDragZoom: true,
+        errorDialogsActive: false,
+        preventFocus: true,
+        disableAutoScale: true,
+        appletOnLoad: onAppletReady,
+    }, true);
+    applet.inject('ggb-element');
+}
+
+function syncGeoGebra() {
+    if (!ggb) return;
+
+    const def = FUNCTIONS[state.key];
+    const valid = def.isValidBasePoint(state.a);
+
+    ggb.setRepaintingActive(false);
+    try {
+        ggb.evalCommand(`f(x) = ${def.build(trigScale)}`);
+        ggb.setColor('f', 49, 130, 206);
+        ggb.setLineThickness('f', 5);
+        ggb.setLabelVisible('f', false);
+
+        if (!valid) {
+            if (ggb.exists('T')) ggb.deleteObject('T');
+            if (ggb.exists('A')) ggb.deleteObject('A');
+            return;
+        }
+
+        const coefficients = taylorCoefficients(def, state.a, state.n);
+        ggb.evalCommand(`T(x) = ${polynomialToGeoGebra(coefficients, state.a)}`);
+        ggb.setColor('T', 221, 107, 32);
+        ggb.setLineThickness('T', 5);
+        ggb.setLabelVisible('T', false);
+
+        const aText = geogebraNumber(state.a);
+        ggb.evalCommand(`A = (${aText}, f(${aText}))`);
+        ggb.setColor('A', 214, 48, 49);
+        ggb.setPointSize('A', 5);
+        ggb.setLabelStyle('A', 2);
+        ggb.setLabelVisible('A', true);
+    } finally {
+        ggb.setRepaintingActive(true);
+    }
+}
+
+/* ============================== 初始化 ============================== */
+
+function handleResize() {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        fitApplet();
+    }, 150);
+}
+
+function bindEvents() {
+    els.aSlider.addEventListener('input', () => {
+        state.a = parseFloat(els.aSlider.value);
+        scheduleUpdate();
+    });
+
+    els.nSlider.addEventListener('input', () => {
+        state.n = parseInt(els.nSlider.value, 10);
+        scheduleUpdate();
+    });
+
+    els.buttons.forEach((button) => {
+        button.addEventListener('click', () => selectFunction(button.dataset.func));
+    });
+
+    els.resetButton.addEventListener('click', resetAll);
+    window.addEventListener('resize', handleResize);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    cacheElements();
+    bindEvents();
+    render();
+    createApplet();
+});

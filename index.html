@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>泰勒展开演示程序</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css" integrity="sha384-Wsr4Nh3yrvMf2KCebJchRJoVo1gTU6kcP05uRSh5NV3sj9+a8IomuJoQzf3sMq4T" crossorigin="anonymous">
+    <script src="https://www.geogebra.org/apps/deployggb.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.js" integrity="sha384-+W9OcrYK2/bD7BmUAk+xeFAyKp0QjyRQUCxeU31dfyTt/FrPsUgaBTLLkVf33qWt" crossorigin="anonymous"></script>
+
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/auto-render.min.js" integrity="sha384-hCXGrW6PitJEwbkoStFjeJxv+fSOOQKOPbJxSfM6G5sWZjAyWhXiTIIAmQqnlLlh" crossorigin="anonymous"
+            onload="renderMathInElement(document.body, {throwOnError: false});"></script>
+</head>
+<body>
+<div class="container">
+    <aside class="control-panel">
+        <div class="equation-container">
+            <h3>泰勒展开演示程序</h3>
+
+            <div class="equation" id="equation">\[f(x)=\sin x\]</div>
+
+            <div class="equation-note">在 \(x=a\) 处的 \(n\) 阶泰勒多项式：</div>
+            <div class="equation" id="specific-equation">\[P_0(x)=0\]</div>
+
+            <div class="equation-tip" id="equation-tip" hidden></div>
+        </div>
+
+        <div class="control-group">
+            <h3>调整参数</h3>
+
+            <button class="reset-btn" id="reset-btn">重置所有参数</button>
+
+            <div class="slider-container">
+                <div class="slider-label">
+                    <span class="slider-title">展开点 \(a\)</span>
+                    <span class="slider-value" id="a-value">0</span>
+                </div>
+                <input type="range" id="a-slider" min="-10" max="10" step="0.1" value="0" aria-label="展开点 a">
+            </div>
+
+            <div class="slider-container">
+                <div class="slider-label">
+                    <span class="slider-title">阶数 \(n\)</span>
+                    <span class="slider-value" id="n-value">0</span>
+                </div>
+                <input type="range" id="n-slider" min="0" max="7" step="1" value="0" aria-label="展开阶数 n">
+            </div>
+        </div>
+
+        <div class="function-selector">
+            <h3>选择基础函数</h3>
+            <div class="function-buttons">
+                <button class="func-btn active" data-func="sin(x)">\(f(x)=\sin x\)</button>
+                <button class="func-btn" data-func="cos(x)">\(f(x)=\cos x\)</button>
+                <button class="func-btn" data-func="ln(x)">\(f(x)=\ln x\)</button>
+                <button class="func-btn" data-func="exp(x)">\(f(x)=e^x\)</button>
+                <button class="func-btn" data-func="1/x">\(f(x)=\frac{1}{x}\)</button>
+            </div>
+        </div>
+    </aside>
+
+    <main class="graph-container">
+        <div class="graph-title">
+            <div class="function-names">
+                <div class="function-name original-func" id="original-func-name">原始：&nbsp;\(y=\sin x\)</div>
+                <div class="function-name transformed-func" id="transformed-func-name">泰勒多项式：&nbsp;\(T_0(x)\)</div>
+            </div>
+        </div>
+
+        <div class="graph-wrapper">
+            <div class="graph-applet" id="ggb-element"></div>
+            <div class="graph-loading" id="graph-loading">正在加载 GeoGebra 画板…</div>
+        </div>
+    </main>
+</div>
+<script src="script.js"></script>
+</body>
+</html>

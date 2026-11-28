@@ -1,0 +1,276 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    background-color: #f0f4f8;
+    color: #333;
+    height: 100vh;
+    overflow: hidden;
+}
+
+.container {
+    display: flex;
+    height: 100vh;
+    max-width: 100%;
+    margin: 0;
+    background-color: white;
+}
+
+.control-panel {
+    width: 400px;
+    flex-shrink: 0;
+    background-color: white;
+    padding: 20px;
+    border-right: 1px solid #e0e6ed;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+}
+
+.graph-container {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: white;
+}
+
+.graph-title {
+    padding: 14px 22px;
+    background-color: #fafbfc;
+    border-bottom: 1px solid #e0e6ed;
+}
+
+.function-names {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+}
+
+.function-name {
+    display: flex;
+    align-items: center;
+    font-size: 0.95rem;
+    color: #4a5568;
+}
+
+.function-name::before {
+    content: '';
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 8px;
+}
+
+.original-func::before {
+    background-color: #3182ce;
+}
+
+.transformed-func::before {
+    background-color: #dd6b20;
+}
+
+.graph-wrapper {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.graph-applet {
+    flex: 0 0 auto;
+}
+
+.graph-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #a0aec0;
+    font-size: 0.95rem;
+    pointer-events: none;
+}
+
+.reset-btn {
+    padding: 12px;
+    background-color: #718096;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 1rem;
+    cursor: pointer;
+    transition: background-color 0.2s;
+    margin: 10px 0;
+    font-weight: 500;
+}
+
+.reset-btn:hover {
+    background-color: #4a6268;
+}
+
+.equation-container {
+    padding-bottom: 4px;
+}
+
+.equation-container h3 {
+    margin: 0 0 6px;
+}
+
+.equation {
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+.equation .katex-display {
+    margin: 0.4em 0;
+}
+
+.equation-note {
+    margin-top: 10px;
+    font-size: 0.85rem;
+    color: #718096;
+}
+
+.equation-tip {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border: 1px solid #fed7d7;
+    border-radius: 6px;
+    background-color: #fff5f5;
+    color: #c53030;
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+.control-group {
+    margin-bottom: 30px;
+}
+
+.control-panel h3 {
+    color: #4a5568;
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin: 0 0 10px;
+}
+
+.control-group h3 {
+    color: #4a5568;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+.slider-container {
+    margin-bottom: 20px;
+}
+
+.slider-label {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    align-items: center;
+}
+
+.slider-title {
+    font-weight: 500;
+    color: #4a5568;
+}
+
+.slider-value {
+    font-weight: bold;
+    color: #3182ce;
+    font-size: 1.1rem;
+    min-width: 40px;
+    text-align: right;
+}
+
+input[type="range"] {
+    width: 100%;
+    height: 8px;
+    border-radius: 4px;
+    background: #e2e8f0;
+    outline: none;
+    -webkit-appearance: none;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background-color: white;
+    cursor: pointer;
+    border: 3px solid white;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+
+.function-selector {
+    margin-top: auto;
+    padding-top: 20px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.function-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.func-btn {
+    padding: 12px 8px;
+    background-color: #f7fafc;
+    border: 2px solid #e2e8f0;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-size: 1.1rem;
+    text-align: center;
+}
+
+.func-btn:hover {
+    background-color: #edf2f7;
+    border-color: #cbd5e0;
+}
+
+.func-btn.active {
+    background-color: #3182ce;
+    color: white;
+    border-color: #2c5282;
+}
+
+.func-btn .katex {
+    font-size: 0.95em;
+}
+
+@media (max-width: 860px) {
+    body {
+        height: auto;
+        overflow: auto;
+    }
+
+    .container {
+        flex-direction: column;
+        height: auto;
+        min-height: 100vh;
+    }
+
+    .control-panel {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid #e0e6ed;
+        overflow-y: visible;
+    }
+
+    .graph-wrapper {
+        min-height: 60vh;
+    }
+}
