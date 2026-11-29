@@ -1,5 +1,7 @@
 # 泰勒展开演示程序
 
+[在线演示：泰勒展开演示程序](https://hwc20896.github.io/taylor-expansion-simulator/)
+
 一个基于 HTML、CSS 和原生 JavaScript 的交互式泰勒展开可视化页面。选择基础函数并调整展开点与展开阶数，即可同时查看泰勒多项式表达式，以及原函数和多项式在 GeoGebra 画板中的图像。
 
 ## 功能
