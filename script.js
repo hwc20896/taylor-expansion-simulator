@@ -53,6 +53,8 @@ const FUNCTIONS = {
         derivativeAt: (k, a) => Math.exp(a),
         valueLatex: (aText) => `e^{${aText}}`,
         isValidBasePoint: () => true,
+        //  e^3 ≈ 20，展开点再大函数值会失控，曲线挤成一条竖线
+        aRange: { min: -10, max: 3 },
     },
     '1/x': {
         latex: '\\frac{1}{x}',
@@ -292,6 +294,7 @@ function cacheElements() {
     els.aValue = document.getElementById('a-value');
     els.nValue = document.getElementById('n-value');
     els.equation = document.getElementById('equation');
+    els.equationNote = document.getElementById('equation-note');
     els.specificEquation = document.getElementById('specific-equation');
     els.tip = document.getElementById('equation-tip');
     els.originalName = document.getElementById('original-func-name');
@@ -319,9 +322,15 @@ function renderMath(element) {
 function render() {
     const def = FUNCTIONS[state.key];
     const valid = def.isValidBasePoint(state.a);
+    const aText = formatDecimal(state.a);
 
-    els.aValue.textContent = formatDecimal(state.a);
+    els.aValue.textContent = aText;
     els.nValue.textContent = String(state.n);
+
+    //  展开点标红、阶数标绿，与滑块和图上的 A 点颜色呼应
+    els.equationNote.innerHTML =
+        `在 \\(x=\\textcolor{#d63031}{${aText}}\\) 处的 \\(\\textcolor{green}{${state.n}}\\) 阶泰勒多项式：`;
+    renderMath(els.equationNote);
 
     els.equation.innerHTML = `$$f(x) = ${def.latex}$$`;
     renderMath(els.equation);
@@ -338,7 +347,6 @@ function render() {
         els.basePoint.hidden = false;
 
         //  图例里的展开点写成代入后的表达式，例如 A=(1, sin(1))
-        const aText = formatDecimal(state.a);
         els.basePoint.innerHTML =
             `展开点：&nbsp;\\(A=(${aText},\\, ${def.valueLatex(aText)})\\)`;
         renderMath(els.basePoint);
@@ -367,6 +375,20 @@ function scheduleUpdate() {
     });
 }
 
+//  每个函数的展开点滑块默认是 [-10, 10]；定义了 aRange 的函数只开放其中的一段
+function applyBasePointRange(def) {
+    const range = def.aRange || {};
+    const min = range.min !== undefined ? range.min : -10;
+    const max = range.max !== undefined ? range.max : 10;
+    els.aSlider.min = String(min);
+    els.aSlider.max = String(max);
+
+    //  切换函数后原来的展开点可能已超出新范围
+    if (state.a < min) state.a = min;
+    if (state.a > max) state.a = max;
+    els.aSlider.value = String(state.a);
+}
+
 function selectFunction(key) {
     if (!FUNCTIONS[key]) return;
 
@@ -374,6 +396,8 @@ function selectFunction(key) {
     els.buttons.forEach((button) => {
         button.classList.toggle('active', button.dataset.func === key);
     });
+
+    applyBasePointRange(FUNCTIONS[key]);
 
     //  切换到 ln、1/x 时，如果当前展开点不合法，自动挪到一个可用位置
     if (!FUNCTIONS[key].isValidBasePoint(state.a)) {
@@ -383,15 +407,13 @@ function selectFunction(key) {
     scheduleUpdate();
 }
 
-function resetAll() {
-    state.key = 'sin(x)';
-    state.a = 0;
+//  只复位展开点与阶数，保留当前选中的基础函数；
+//  ln x、1/x 在 0 处没有定义，复位到它们可用的基准展开点
+function resetParams() {
+    state.a = FUNCTIONS[state.key].isValidBasePoint(0) ? 0 : 1;
     state.n = 0;
-    els.aSlider.value = '0';
+    els.aSlider.value = String(state.a);
     els.nSlider.value = '0';
-    els.buttons.forEach((button) => {
-        button.classList.toggle('active', button.dataset.func === state.key);
-    });
     scheduleUpdate();
 }
 
@@ -500,6 +522,44 @@ function createApplet() {
     applet.inject('ggb-element');
 }
 
+//  从 getViewProperties 换算出绘图区可见范围（这个版本的 API 没有 getXmin 系列方法）
+function getViewport(api) {
+    if (typeof api.getViewProperties !== 'function') return null;
+    try {
+        const view = JSON.parse(api.getViewProperties());
+        return {
+            xmin: view.xMin,
+            xmax: view.xMin + view.width * view.invXscale,
+            ymin: view.yMin,
+            ymax: view.yMin + view.height * view.invYscale,
+        };
+    } catch (error) {
+        return null;
+    }
+}
+
+//  展开点跑出视野时（例如 e^x 在 x0 = 3 处已经到 e^3 ≈ 20），
+//  保持当前视野大小，把坐标中心平移到 A，避免用户找不到展开点和拟合曲线
+function followBasePoint(api) {
+    const viewport = getViewport(api);
+    if (!viewport) return;
+
+    const { xmin, xmax, ymin, ymax } = viewport;
+    const a = state.a;
+    const fa = FUNCTIONS[state.key].derivativeAt(0, a);
+    //  留出 8% 的边距，A 贴着边缘时也算“看不见”
+    const marginX = (xmax - xmin) * 0.08;
+    const marginY = (ymax - ymin) * 0.08;
+
+    const insideX = a >= xmin + marginX && a <= xmax - marginX;
+    const insideY = fa >= ymin + marginY && fa <= ymax - marginY;
+    if (insideX && insideY) return;
+
+    const halfX = (xmax - xmin) / 2;
+    const halfY = (ymax - ymin) / 2;
+    api.setCoordSystem(a - halfX, a + halfX, fa - halfY, fa + halfY);
+}
+
 function syncGeoGebra() {
     if (!ggb) return;
 
@@ -534,6 +594,9 @@ function syncGeoGebra() {
     } finally {
         ggb.setRepaintingActive(true);
     }
+
+    //  展开点不合法时图上没有 A，不做跟随
+    if (valid) followBasePoint(ggb);
 }
 
 /* ============================== 初始化 ============================== */
@@ -561,13 +624,14 @@ function bindEvents() {
         button.addEventListener('click', () => selectFunction(button.dataset.func));
     });
 
-    els.resetButton.addEventListener('click', resetAll);
+    els.resetButton.addEventListener('click', resetParams);
     window.addEventListener('resize', handleResize);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
     cacheElements();
     bindEvents();
+    applyBasePointRange(FUNCTIONS[state.key]);
     render();
     createApplet();
 });
