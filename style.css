@@ -20,7 +20,7 @@ body {
 }
 
 .control-panel {
-    width: 400px;
+    width: 41%;
     flex-shrink: 0;
     background-color: white;
     padding: 20px;
@@ -72,6 +72,15 @@ body {
 
 .transformed-func::before {
     background-color: #dd6b20;
+}
+
+.base-point::before {
+    background-color: #d63031;
+}
+
+/*  .function-name 是 flex，需要显式覆盖才能让 hidden 生效  */
+.function-name[hidden] {
+    display: none;
 }
 
 .graph-wrapper {
@@ -152,7 +161,8 @@ body {
 }
 
 .control-group {
-    margin-bottom: 30px;
+    margin-top: 10%;
+    margin-bottom: 10px;
 }
 
 .control-panel h3 {
@@ -212,8 +222,16 @@ input[type="range"]::-webkit-slider-thumb {
     box-shadow: 0 1px 3px rgba(0,0,0,0.2);
 }
 
+input#a-slider::-webkit-slider-thumb{
+    background-color: #d63031;
+}
+
+input#n-slider::-webkit-slider-thumb{
+    background-color: green;
+}
+
 .function-selector {
-    margin-top: auto;
+    margin-top: 10%;
     padding-top: 20px;
     border-top: 1px solid #e2e8f0;
 }

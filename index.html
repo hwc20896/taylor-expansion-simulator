@@ -34,7 +34,7 @@
 
             <div class="slider-container">
                 <div class="slider-label">
-                    <span class="slider-title">展开点 \(a\)</span>
+                    <span class="slider-title">展开点 <span style="color: #d63031;">\(x_0\)</span></span>
                     <span class="slider-value" id="a-value">0</span>
                 </div>
                 <input type="range" id="a-slider" min="-10" max="10" step="0.1" value="0" aria-label="展开点 a">
@@ -42,7 +42,7 @@
 
             <div class="slider-container">
                 <div class="slider-label">
-                    <span class="slider-title">阶数 \(n\)</span>
+                    <span class="slider-title">阶数 <span style="color: green;">\(n\)</span></span>
                     <span class="slider-value" id="n-value">0</span>
                 </div>
                 <input type="range" id="n-slider" min="0" max="7" step="1" value="0" aria-label="展开阶数 n">
@@ -66,6 +66,7 @@
             <div class="function-names">
                 <div class="function-name original-func" id="original-func-name">原始：&nbsp;\(y=\sin x\)</div>
                 <div class="function-name transformed-func" id="transformed-func-name">泰勒多项式：&nbsp;\(T_0(x)\)</div>
+                <div class="function-name base-point" id="base-point-name">展开点：&nbsp;\(A=(0,\sin(0))\)</div>
             </div>
         </div>
 

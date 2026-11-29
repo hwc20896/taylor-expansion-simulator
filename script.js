@@ -14,6 +14,7 @@ const FACTORIAL = (() => {
  *   latex             公式的 LaTeX
  *   build(u)          传给 GeoGebra 的函数表达式；u 用于把弧度换算成 GeoGebra 当前的角度单位
  *   derivativeAt(k,a) 第 k 阶导数在 x = a 处的值
+ *   valueLatex(aText) 图例中 A 点的函数值写法，aText 是已格式化的展开点
  *   isValidBasePoint  该展开点是否合法
  *   invalidTip        展开点不合法时的提示（含 LaTeX）
  */
@@ -23,6 +24,7 @@ const FUNCTIONS = {
         build: (u) => `sin(x*${u})`,
         //  \left. \frac{d^n}{dx^n} \sin x \right|_{x=a} = \sin(a + \frac{n\pi}{2})
         derivativeAt: (k, a) => Math.sin(a + k * Math.PI / 2),
+        valueLatex: (aText) => `\\sin(${aText})`,
         isValidBasePoint: () => true,
     },
     'cos(x)': {
@@ -30,6 +32,7 @@ const FUNCTIONS = {
         build: (u) => `cos(x*${u})`,
         //  \left. \frac{d^n}{dx^n} \cos x \right|_{x=a} = \cos(a + \frac{n\pi}{2})
         derivativeAt: (k, a) => Math.cos(a + k * Math.PI / 2),
+        valueLatex: (aText) => `\\cos(${aText})`,
         isValidBasePoint: () => true,
     },
     'ln(x)': {
@@ -39,6 +42,7 @@ const FUNCTIONS = {
         derivativeAt: (k, a) => k === 0
             ? Math.log(a)
             : Math.pow(-1, k - 1) * FACTORIAL[k - 1] / Math.pow(a, k),
+        valueLatex: (aText) => `\\ln(${aText})`,
         isValidBasePoint: (a) => a > 0,
         invalidTip: '\\(a\\) 必须大于 0，\\(\\ln x\\) 才能在 \\(x = a\\) 处展开。',
     },
@@ -47,6 +51,7 @@ const FUNCTIONS = {
         build: () => 'e^x',
         //  \left. \frac{d^n}{dx^n} e^x \right|_{x=a} = e^a
         derivativeAt: (k, a) => Math.exp(a),
+        valueLatex: (aText) => `e^{${aText}}`,
         isValidBasePoint: () => true,
     },
     '1/x': {
@@ -54,13 +59,14 @@ const FUNCTIONS = {
         build: () => '1/x',
         //  \left. \frac{d^n}{dx^n} \frac{1}{x} \right|_{x=a} = (-1)^n \frac{n!}{a^{n+1}}
         derivativeAt: (k, a) => Math.pow(-1, k) * FACTORIAL[k] / Math.pow(a, k + 1),
+        valueLatex: (aText) => `\\frac{1}{${aText}}`,
         isValidBasePoint: (a) => Math.abs(a) > 1e-9,
         invalidTip: '\\(a\\) 不能为 0，\\(f(x)=\\frac{1}{x}\\) 在 \\(x = 0\\) 处没有定义。',
     },
 };
 
 //  f(x) 在 x = a 处的 n 阶泰勒多项式系数：c_k = f^{(k)}(a) / k!
-function taylorCoefficients(def, a, n) {
+const taylorCoefficients = (def, a, n) => {
     const coefficients = [];
     for (let k = 0; k <= n; k++) {
         coefficients.push(def.derivativeAt(k, a) / FACTORIAL[k]);
@@ -71,13 +77,13 @@ function taylorCoefficients(def, a, n) {
 /* ============================== 数值格式化 ============================== */
 
 //  展开点 a 来自步长为 0.1 的滑动条，最多保留一位小数
-function formatDecimal(value, digits = 1) {
+const formatDecimal = (value, digits = 1) => {
     const text = Number(value.toFixed(digits)).toString();
     return text === '-0' ? '0' : text;
 }
 
 //  把正数还原成简单分数（只接受误差极小的结果，避免把无理数显示成奇怪分数）
-function approximateFraction(value, maxDenominator) {
+const approximateFraction = (value, maxDenominator) => {
     let x = value;
     let h0 = 0, h1 = 1, k0 = 1, k1 = 0;
 
@@ -101,81 +107,138 @@ function approximateFraction(value, maxDenominator) {
     return { numerator: h1, denominator: k1 };
 }
 
-//  正数的普通 LaTeX 表示，过大或过小时改用科学计数法
-function numberToLatex(value) {
-    if (value === 0) return '0';
+//  正数的普通 LaTeX 表示，过大或过小时改用科学计数法；
+//  exact 表示该写法与原值完全一致（用于决定公式用 = 还是 \approx）
+const numberToLatex = (value) => {
+    if (value === 0) return { latex: '0', exact: true };
 
     if (value >= 1e6 || value < 1e-4) {
-        const exponent = Math.floor(Math.log10(value));
-        const mantissa = Number((value / Math.pow(10, exponent)).toPrecision(3));
-        return `${mantissa}\\times 10^{${exponent}}`;
+        let exponent = Math.floor(Math.log10(value));
+        let mantissa = Number((value / Math.pow(10, exponent)).toPrecision(4));
+        //  四舍五入可能把 9.999 进位成 10，需要顺带修正指数
+        if (mantissa >= 10) {
+            mantissa /= 10;
+            exponent += 1;
+        }
+        const exact = Math.abs(mantissa * Math.pow(10, exponent) - value) <= 1e-12 * value;
+        return { latex: `${mantissa}\\times 10^{${exponent}}`, exact };
     }
-    return Number(value.toPrecision(6)).toString();
+
+    const rounded = Number(value.toPrecision(4));
+    return {
+        latex: rounded.toString(),
+        exact: Math.abs(rounded - value) <= 1e-12 * Math.max(1, value),
+    };
 }
 
-//  正系数转 LaTeX：优先显示分数，其次小数
-function coefficientToLatex(value, k) {
+//  正系数转 LaTeX：优先显示分数，其次小数；exact 含义同 numberToLatex
+const coefficientToLatex = (value, k) => {
     //  形如 1 \cdot x^k 的系数 1 直接省略
-    if (k > 0 && Math.abs(value - 1) < 1e-9) return '';
+    if (k > 0 && Math.abs(value - 1) < 1e-9) return { latex: '', exact: true };
 
     //  1/6、1/120、1/3628800 这类倒数形式最常见（阶乘与幂次系数）
     const reciprocal = 1 / value;
     const rounded = Math.round(reciprocal);
     if (rounded > 1 && rounded <= FACTORIAL[7] && Math.abs(reciprocal - rounded) < 1e-9 * rounded) {
-        return `\\frac{1}{${rounded}}`;
+        return { latex: `\\frac{1}{${rounded}}`, exact: true };
     }
 
     const fraction = approximateFraction(value, 40320);
     if (fraction && fraction.denominator > 1) {
-        return `\\frac{${fraction.numerator}}{${fraction.denominator}}`;
+        return { latex: `\\frac{${fraction.numerator}}{${fraction.denominator}}`, exact: true };
     }
 
     return numberToLatex(value);
 }
 
 //  (x - a)^k 部分；a = 0 时简写成 x^k
-function powerFactorToLatex(k, a) {
+const powerFactorToLatex = (k, a) => {
     if (k === 0) return '';
 
     let base;
     if (Math.abs(a) < 1e-12) {
         base = 'x';
     } else if (a > 0) {
-        base = `\\left(x - ${formatDecimal(a)}\\right)`;
+        base = `\\left(x - \\textcolor{#d63031}{${formatDecimal(a)}}\\right)`;
     } else {
-        base = `\\left(x + ${formatDecimal(-a)}\\right)`;
+        base = `\\left(x + \\textcolor{#d63031}{${formatDecimal(-a)}}\\right)`;
     }
     return k === 1 ? base : `${base}^{${k}}`;
 }
 
-//  整个泰勒多项式的 LaTeX
-function polynomialToLatex(coefficients, a) {
-    let latex = '';
-    let hasTerm = false;
+const visualWidth = (latex) => latex
+    .replace(/\\left|\\right/g, '')
+    .replace(/\\frac\{([^{}]+)}\{([^{}]+)}/g, '$1/$2')
+    .replace(/\\times/g, '×')
+    .replace(/\\[a-zA-Z]+/g, 'x')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, '')
+    .length;
+
+const polynomialToLatex = (coefficients, a, lhs = null) => {
+    const terms = [];
 
     coefficients.forEach((coefficient, k) => {
         if (!Number.isFinite(coefficient) || Math.abs(coefficient) < 1e-12) return;
 
-        const body = coefficientToLatex(Math.abs(coefficient), k) + powerFactorToLatex(k, a);
-        if (!hasTerm) {
-            latex += (coefficient < 0 ? '-' : '') + body;
-            hasTerm = true;
-        } else {
-            latex += (coefficient < 0 ? ' - ' : ' + ') + body;
-        }
+        const { latex, exact } = coefficientToLatex(Math.abs(coefficient), k);
+        const body = latex + powerFactorToLatex(k, a);
+        terms.push({
+            negative: coefficient < 0,
+            body,
+            exact,
+            // 正负号加空格的宽度也计入
+            width: visualWidth(body) + 3,
+        });
     });
 
-    return hasTerm ? latex : '0';
+    const joinLine = (line, leadingSign) => line.map((term, index) => {
+        if (index === 0) {
+            // 行首：负号总是保留，正号只在续行补齐
+            return term.negative ? `-${term.body}` : `${leadingSign}${term.body}`;
+        }
+        return (term.negative ? ' - ' : ' + ') + term.body;
+    }).join('');
+
+    if (!terms.length) return lhs ? `${lhs} = 0` : '0';
+    if (!lhs) return joinLine(terms, '');
+
+    //  系数都能精确写出（如 a = 0 时的 sin、a = 1 时的 ln）才用等号，
+    //  只要有一项是取整后的小数，就改用 \approx
+    const relation = terms.every((term) => term.exact) ? '=' : '\\approx';
+
+    const totalWidth = terms.reduce((sum, term) => sum + term.width, 0);
+    if (terms.length <= 4 || totalWidth <= 50) {
+        return `${lhs} ${relation} ${joinLine(terms, '')}`;
+    }
+
+    //  长公式分行：首行 4 项（到 x^3），第二行 2 项（到 x^5），之后每行 3 项
+    const lines = [];
+    let cursor = 0;
+    while (cursor < terms.length) {
+        const capacity = lines.length === 0 ? 3 : lines.length === 1 ? 2 : 3;
+        lines.push(terms.slice(cursor, cursor + capacity));
+        cursor += capacity;
+    }
+
+    //  行间 \\ 在 JS 字符串里要写成四个反斜杠
+    const rows = lines.map((line, index) => (index === 0
+        ? `${lhs} &${relation} ${joinLine(line, '')}`
+        : `&\\quad ${joinLine(line, '+ ')}`));
+
+    //  LaTeX 换行：空格 + 两个反斜杠 + 换行（String.raw 避免手写反斜杠转义）
+    const rowSeparator = ' ' + String.raw`\\` + '\n';
+    return `\\begin{aligned}\n${rows.join(rowSeparator)}\n\\end{aligned}`;
 }
 
 //  数字变 GeoGebra 能直接解析的写法（避免科学计数法带来兼容问题）
-function geogebraNumber(value) {
+const geogebraNumber = (value) => {
     const text = value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
     return text === '-0' || text === '' ? '0' : text;
 }
 
 //  整个泰勒多项式的 GeoGebra 表达式
-function polynomialToGeoGebra(coefficients, a) {
+const polynomialToGeoGebra = (coefficients, a) => {
     const aText = geogebraNumber(a);
     const parts = [];
 
@@ -233,6 +296,7 @@ function cacheElements() {
     els.tip = document.getElementById('equation-tip');
     els.originalName = document.getElementById('original-func-name');
     els.transformedName = document.getElementById('transformed-func-name');
+    els.basePoint = document.getElementById('base-point-name');
     els.resetButton = document.getElementById('reset-btn');
     els.buttons = Array.from(document.querySelectorAll('.func-btn'));
     els.graphHost = document.getElementById('ggb-element');
@@ -264,23 +328,32 @@ function render() {
 
     if (valid) {
         const coefficients = taylorCoefficients(def, state.a, state.n);
+        const lhs = `P_{\\textcolor{green}{\\mathbf{${state.n}}}}(x)`;
         els.specificEquation.hidden = false;
-        els.specificEquation.innerHTML =
-            `$$P_{${state.n}}(x) = ${polynomialToLatex(coefficients, state.a)}$$`;
+        els.specificEquation.innerHTML = `$$${polynomialToLatex(coefficients, state.a, lhs)}$$`;
         renderMath(els.specificEquation);
 
         els.tip.hidden = true;
         els.tip.innerHTML = '';
+        els.basePoint.hidden = false;
+
+        //  图例里的展开点写成代入后的表达式，例如 A=(1, sin(1))
+        const aText = formatDecimal(state.a);
+        els.basePoint.innerHTML =
+            `展开点：&nbsp;\\(A=(${aText},\\, ${def.valueLatex(aText)})\\)`;
+        renderMath(els.basePoint);
     } else {
         els.specificEquation.hidden = true;
         els.specificEquation.innerHTML = '';
         els.tip.hidden = false;
         els.tip.innerHTML = def.invalidTip;
         renderMath(els.tip);
+        //  非法展开点不会在图上画出 A 点，图例也同步隐藏
+        els.basePoint.hidden = true;
     }
 
     els.originalName.innerHTML = `原始：&nbsp;\\(y = ${def.latex}\\)`;
-    els.transformedName.innerHTML = `泰勒多项式拟合：&nbsp;\\(T_{${state.n}}(x)\\)`;
+    els.transformedName.innerHTML = `泰勒多项式拟合：&nbsp;\\(T_{\\textcolor{green}{\\mathbf{${state.n}}}}(x)\\)`;
     renderMath(els.originalName);
     renderMath(els.transformedName);
 }
