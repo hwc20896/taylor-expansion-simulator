@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>泰勒展开演示程序</title>
+    <title>泰勒开播了？</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css" integrity="sha384-Wsr4Nh3yrvMf2KCebJchRJoVo1gTU6kcP05uRSh5NV3sj9+a8IomuJoQzf3sMq4T" crossorigin="anonymous">
@@ -57,6 +57,14 @@
                 <button class="func-btn" data-func="ln(x)">\(f(x)=\ln x\)</button>
                 <button class="func-btn" data-func="exp(x)">\(f(x)=e^x\)</button>
                 <button class="func-btn" data-func="1/x">\(f(x)=\frac{1}{x}\)</button>
+                <button class="func-btn" data-func="sqrt(x)">\(f(x)=\sqrt{x}\)</button>
+            </div>
+
+            <h3 class="function-group-title">进阶函数</h3>
+            <div class="function-buttons">
+                <button class="func-btn" data-func="tan(x)">\(f(x)=\tan x\)</button>
+                <button class="func-btn" data-func="arcsin(x)">\(f(x)=\arcsin x\)</button>
+                <button class="func-btn" data-func="sigmoid(x)">\(f(x)=\frac{1}{1+e^{-x}}\)</button>
             </div>
         </div>
     </aside>
@@ -73,6 +81,25 @@
         <div class="graph-wrapper">
             <div class="graph-applet" id="ggb-element"></div>
             <div class="graph-loading" id="graph-loading">正在加载 GeoGebra 画板…</div>
+
+            <svg class="graph-overlay is-hidden" id="graph-overlay" aria-hidden="true">
+                <line class="error-segment" id="error-segment"></line>
+                <circle class="error-dot error-dot-function" id="error-dot-function" r="4"></circle>
+                <circle class="error-dot error-dot-polynomial" id="error-dot-polynomial" r="4"></circle>
+            </svg>
+
+            <div class="graph-readout is-hidden" id="graph-readout" aria-hidden="true">
+                <div class="readout-line">
+                    <span class="readout-key">x</span>
+                    <span class="readout-eq">=</span>
+                    <span class="readout-value" id="readout-x">0</span>
+                </div>
+                <div class="readout-line">
+                    <span class="readout-key">|f(x) − P<sub id="readout-degree">0</sub>(x)|</span>
+                    <span class="readout-eq" id="readout-relation">≈</span>
+                    <span class="readout-value" id="readout-error">0</span>
+                </div>
+            </div>
         </div>
     </main>
 </div>

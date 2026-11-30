@@ -109,6 +109,87 @@ body {
     pointer-events: none;
 }
 
+/*  鼠标误差标注：两条曲线之间的虚线段与跟随光标的读数卡片  */
+.graph-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.graph-overlay.is-hidden {
+    display: none;
+}
+
+.error-segment {
+    stroke: #718096;
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+    stroke-linecap: round;
+}
+
+.error-dot {
+    stroke: white;
+    stroke-width: 2;
+}
+
+.error-dot-function {
+    fill: #3182ce;
+}
+
+.error-dot-polynomial {
+    fill: #dd6b20;
+}
+
+.graph-readout {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 3;
+    padding: 7px 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 6px 18px rgba(26, 32, 44, 0.16);
+    color: #4a5568;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.graph-readout.is-hidden {
+    display: none;
+}
+
+.readout-line {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+
+.readout-key {
+    color: #718096;
+}
+
+.readout-eq {
+    color: #a0aec0;
+}
+
+.readout-value {
+    margin-left: auto;
+    color: #2d3748;
+    font-weight: 600;
+}
+
+.graph-readout sub {
+    font-size: 0.7em;
+}
+
 .reset-btn {
     padding: 12px;
     background-color: #718096;
@@ -234,6 +315,11 @@ input#n-slider::-webkit-slider-thumb{
     margin-top: 10%;
     padding-top: 20px;
     border-top: 1px solid #e2e8f0;
+}
+
+/*  “进阶函数”小标题：需要压过 .control-panel h3 的 margin 缩写  */
+.function-selector .function-group-title {
+    margin-top: 22px;
 }
 
 .function-buttons {

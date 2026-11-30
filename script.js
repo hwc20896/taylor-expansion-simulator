@@ -18,6 +18,31 @@ const FACTORIAL = (() => {
  *   isValidBasePoint  该展开点是否合法
  *   invalidTip        展开点不合法时的提示（含 LaTeX）
  */
+
+//  tan、arcsin、sigmoid 的高阶导数都通过多项式递推得到，
+//  这里用系数数组表示多项式（下标即次数）
+const polyDerive = (coeffs) => coeffs.slice(1).map((coefficient, index) => coefficient * (index + 1));
+
+const polyMultiply = (left, right) => {
+    const product = new Array(left.length + right.length - 1).fill(0);
+    left.forEach((leftCoefficient, i) => right.forEach((rightCoefficient, j) => {
+        product[i + j] += leftCoefficient * rightCoefficient;
+    }));
+    return product;
+};
+
+const polyAdd = (left, right) => {
+    const length = Math.max(left.length, right.length);
+    const sum = new Array(length).fill(0);
+    for (let i = 0; i < length; i++) sum[i] = (left[i] || 0) + (right[i] || 0);
+    return sum;
+};
+
+const polyScale = (coeffs, factor) => coeffs.map((coefficient) => coefficient * factor);
+
+//  Horner 求值
+const polyEval = (coeffs, x) => coeffs.reduceRight((value, coefficient) => value * x + coefficient, 0);
+
 const FUNCTIONS = {
     'sin(x)': {
         latex: '\\sin x',
@@ -65,15 +90,96 @@ const FUNCTIONS = {
         isValidBasePoint: (a) => Math.abs(a) > 1e-9,
         invalidTip: '\\(a\\) 不能为 0，\\(f(x)=\\frac{1}{x}\\) 在 \\(x = 0\\) 处没有定义。',
     },
+    'sqrt(x)': {
+        latex: '\\sqrt{x}',
+        build: () => 'sqrt(x)',
+        //  \left. \frac{d^n}{dx^n} x^{1/2} \right|_{x=a}
+        //      = \frac{1}{2}\left(\frac{1}{2} - 1\right) \cdots \left(\frac{1}{2} - n + 1\right) a^{1/2 - n}
+        derivativeAt: (k, a) => {
+            let value = Math.pow(a, 0.5 - k);
+            for (let j = 0; j < k; j++) value *= 0.5 - j;
+            return value;
+        },
+        valueLatex: (aText) => `\\sqrt{${aText}}`,
+        //  x = 0 处只有单侧导数，n ≥ 1 的系数会发散，所以展开点必须严格大于 0
+        isValidBasePoint: (a) => a > 0,
+        invalidTip: '\\(a\\) 必须大于 0，\\(\\sqrt{x}\\) 才能在 \\(x = a\\) 处展开（\\(x = 0\\) 处只有单侧导数）。',
+        aRange: { min: 0, max: 10 },
+    },
+
+    //  HARD
+    'tan(x)': {
+        latex: '\\tan x',
+        build: (u) => `tan(x*${u})`,
+        //  tan 的 n 阶导数可以写成关于 t = tan x 的多项式：
+        //  P_0 = t，P_{n+1} = P_n'(t)\left(1 + t^2\right)
+        derivativeAt: (k, a) => {
+            let poly = [0, 1];
+            for (let order = 0; order < k; order++) {
+                poly = polyMultiply(polyDerive(poly), [1, 0, 1]);
+            }
+            return polyEval(poly, Math.tan(a));
+        },
+        valueLatex: (aText) => `\\tan(${aText})`,
+        //  滑块步长 0.1 不会正好落在 \frac{\pi}{2} + k\pi 的奇点上
+        isValidBasePoint: () => true,
+    },
+    'arcsin(x)': {
+        latex: '\\arcsin x',
+        //  角度制下 arcsin 返回的是度数，除以换算系数还原成弧度值
+        build: (u) => `arcsin(x)/${u}`,
+        //  f^{(n)} = q_n(a)\left(1 - a^2\right)^{-(n - 1/2)}，其中 q_1 = 1，
+        //  q_{n+1} = \left(1 - x^2\right) q_n' + (2n - 1) x q_n
+        derivativeAt: (k, a) => {
+            if (k === 0) return Math.asin(a);
+            let poly = [1];
+            for (let order = 1; order < k; order++) {
+                poly = polyAdd(
+                    polyMultiply([1, 0, -1], polyDerive(poly)),
+                    polyScale(polyMultiply([0, 1], poly), 2 * order - 1),
+                );
+            }
+            return polyEval(poly, a) * Math.pow(1 - a * a, -(k - 0.5));
+        },
+        valueLatex: (aText) => `\\arcsin(${aText})`,
+        //  a = ±1 处 arcsin 的导数为无穷大，只能在 (-1, 1) 内展开
+        isValidBasePoint: (a) => Math.abs(a) < 1,
+        invalidTip: '\\(a\\) 必须在 \\((-1, 1)\\) 内，\\(\\arcsin x\\) 才能在 \\(x = a\\) 处展开。',
+        aRange: { min: -1, max: 1 },
+    },
+    'sigmoid(x)': {
+        latex: '\\frac{1}{1 + e^{-x}}',
+        build: () => '1 / (1 + exp(-x))',
+        //  σ 的 n 阶导数可以写成关于 s = σ(x) 的多项式：
+        //  P_1 = s(1 - s)，P_{n+1} = P_n'(s) \cdot s(1 - s)
+        derivativeAt: (k, a) => {
+            const s = 1 / (1 + Math.exp(-a));
+            if (k === 0) return s;
+            let poly = [0, 1, -1];
+            for (let order = 1; order < k; order++) {
+                poly = polyMultiply(polyDerive(poly), [0, 1, -1]);
+            }
+            return polyEval(poly, s);
+        },
+        //  aText 带负号时 e^{-a} 会出现两个负号，这里统一写成 e^{|a|}
+        valueLatex: (aText) => {
+            if (Number(aText) === 0) return '\\frac{1}{2}';
+            const exponent = aText.startsWith('-') ? aText.slice(1) : `-${aText}`;
+            return `\\frac{1}{1 + e^{${exponent}}}`;
+        },
+        isValidBasePoint: () => true,
+    },
 };
 
-//  f(x) 在 x = a 处的 n 阶泰勒多项式系数：c_k = f^{(k)}(a) / k!
-const taylorCoefficients = (def, a, n) => {
-    const coefficients = [];
+//  f(x) 在 x = a 处的 n 阶泰勒多项式：每项同时保留导数 f^{(k)}(a)
+//  与系数 c_k = f^{(k)}(a) / k!，页面按 f^{(k)}(x_0) / k! 的原始形式展示
+const taylorTerms = (def, a, n) => {
+    const terms = [];
     for (let k = 0; k <= n; k++) {
-        coefficients.push(def.derivativeAt(k, a) / FACTORIAL[k]);
+        const derivative = def.derivativeAt(k, a);
+        terms.push({ derivative, coefficient: derivative / FACTORIAL[k] });
     }
-    return coefficients;
+    return terms;
 }
 
 /* ============================== 数值格式化 ============================== */
@@ -138,7 +244,7 @@ const coefficientToLatex = (value, k) => {
     //  形如 1 \cdot x^k 的系数 1 直接省略
     if (k > 0 && Math.abs(value - 1) < 1e-9) return { latex: '', exact: true };
 
-    //  1/6、1/120、1/3628800 这类倒数形式最常见（阶乘与幂次系数）
+    //  1/2、1/4、1/8 这类倒数形式的分数
     const reciprocal = 1 / value;
     const rounded = Math.round(reciprocal);
     if (rounded > 1 && rounded <= FACTORIAL[7] && Math.abs(reciprocal - rounded) < 1e-9 * rounded) {
@@ -177,13 +283,22 @@ const visualWidth = (latex) => latex
     .replace(/\s+/g, '')
     .length;
 
-const polynomialToLatex = (coefficients, a, lhs = null) => {
+const polynomialToLatex = (series, a, lhs = null) => {
     const terms = [];
 
-    coefficients.forEach((coefficient, k) => {
+    series.forEach(({ derivative, coefficient }, k) => {
         if (!Number.isFinite(coefficient) || Math.abs(coefficient) < 1e-12) return;
 
-        const { latex, exact } = coefficientToLatex(Math.abs(coefficient), k);
+        let latex;
+        let exact;
+        if (k >= 2) {
+            //  系数按 f^{(k)}(x_0) / k! 展开：分子是导数原值，分母保留阶乘
+            const numerator = numberToLatex(Math.abs(derivative));
+            latex = `\\frac{${numerator.latex}}{${k}!}`;
+            exact = numerator.exact;
+        } else {
+            ({ latex, exact } = coefficientToLatex(Math.abs(coefficient), k));
+        }
         const body = latex + powerFactorToLatex(k, a);
         terms.push({
             negative: coefficient < 0,
@@ -210,11 +325,11 @@ const polynomialToLatex = (coefficients, a, lhs = null) => {
     const relation = terms.every((term) => term.exact) ? '=' : '\\approx';
 
     const totalWidth = terms.reduce((sum, term) => sum + term.width, 0);
-    if (terms.length <= 4 || totalWidth <= 50) {
+    if (totalWidth <= 50) {
         return `${lhs} ${relation} ${joinLine(terms, '')}`;
     }
 
-    //  长公式分行：首行 4 项（到 x^3），第二行 2 项（到 x^5），之后每行 3 项
+    //  长公式分行：首行 3 项，第二行 2 项，之后每行 3 项
     const lines = [];
     let cursor = 0;
     while (cursor < terms.length) {
@@ -240,11 +355,11 @@ const geogebraNumber = (value) => {
 }
 
 //  整个泰勒多项式的 GeoGebra 表达式
-const polynomialToGeoGebra = (coefficients, a) => {
+const polynomialToGeoGebra = (series, a) => {
     const aText = geogebraNumber(a);
     const parts = [];
 
-    coefficients.forEach((coefficient, k) => {
+    series.forEach(({ coefficient }, k) => {
         if (!Number.isFinite(coefficient) || Math.abs(coefficient) < 1e-12) return;
 
         let factor = '';
@@ -305,6 +420,15 @@ function cacheElements() {
     els.graphHost = document.getElementById('ggb-element');
     els.graphWrapper = document.querySelector('.graph-wrapper');
     els.loading = document.getElementById('graph-loading');
+    els.overlay = document.getElementById('graph-overlay');
+    els.errorSegment = document.getElementById('error-segment');
+    els.errorDotFunction = document.getElementById('error-dot-function');
+    els.errorDotPolynomial = document.getElementById('error-dot-polynomial');
+    els.readout = document.getElementById('graph-readout');
+    els.readoutX = document.getElementById('readout-x');
+    els.readoutDegree = document.getElementById('readout-degree');
+    els.readoutRelation = document.getElementById('readout-relation');
+    els.readoutError = document.getElementById('readout-error');
 }
 
 function renderMath(element) {
@@ -336,10 +460,10 @@ function render() {
     renderMath(els.equation);
 
     if (valid) {
-        const coefficients = taylorCoefficients(def, state.a, state.n);
+        const series = taylorTerms(def, state.a, state.n);
         const lhs = `P_{\\textcolor{green}{\\mathbf{${state.n}}}}(x)`;
         els.specificEquation.hidden = false;
-        els.specificEquation.innerHTML = `$$${polynomialToLatex(coefficients, state.a, lhs)}$$`;
+        els.specificEquation.innerHTML = `$$${polynomialToLatex(series, state.a, lhs)}$$`;
         renderMath(els.specificEquation);
 
         els.tip.hidden = true;
@@ -372,6 +496,7 @@ function scheduleUpdate() {
         frameId = null;
         render();
         syncGeoGebra();
+        updateReadout();
     });
 }
 
@@ -399,16 +524,17 @@ function selectFunction(key) {
 
     applyBasePointRange(FUNCTIONS[key]);
 
-    //  切换到 ln、1/x 时，如果当前展开点不合法，自动挪到一个可用位置
+    //  切换后如果当前展开点不合法，自动挪到一个可用位置：优先 0，
+    //  ln x、1/x、sqrt x 在 0 处不可用，统一退到 1
     if (!FUNCTIONS[key].isValidBasePoint(state.a)) {
-        state.a = 1;
-        els.aSlider.value = '1';
+        state.a = FUNCTIONS[key].isValidBasePoint(0) ? 0 : 1;
+        els.aSlider.value = String(state.a);
     }
     scheduleUpdate();
 }
 
 //  只复位展开点与阶数，保留当前选中的基础函数；
-//  ln x、1/x 在 0 处没有定义，复位到它们可用的基准展开点
+//  ln x、1/x 在 0 处没有定义、sqrt x 在 0 处导数发散，复位到它们可用的基准展开点
 function resetParams() {
     state.a = FUNCTIONS[state.key].isValidBasePoint(0) ? 0 : 1;
     state.n = 0;
@@ -485,6 +611,7 @@ function onAppletReady(api) {
     applyInitialView(api);
     fitApplet();
     syncGeoGebra();
+    updateReadout();
 }
 
 function createApplet() {
@@ -579,8 +706,8 @@ function syncGeoGebra() {
             return;
         }
 
-        const coefficients = taylorCoefficients(def, state.a, state.n);
-        ggb.evalCommand(`T(x) = ${polynomialToGeoGebra(coefficients, state.a)}`);
+        const series = taylorTerms(def, state.a, state.n);
+        ggb.evalCommand(`T(x) = ${polynomialToGeoGebra(series, state.a)}`);
         ggb.setColor('T', 221, 107, 32);
         ggb.setLineThickness('T', 5);
         ggb.setLabelVisible('T', false);
@@ -599,6 +726,147 @@ function syncGeoGebra() {
     if (valid) followBasePoint(ggb);
 }
 
+/* ============================== 鼠标误差读数 ============================== */
+
+//  读数卡片与误差线段都跟随光标：先用 getViewProperties 把屏幕坐标换算成
+//  数学坐标，再计算该处的 f(x) 与 P_n(x)，误差取 |f(x) - P_n(x)|
+let pointerPosition = null;
+let pointerFrameId = null;
+
+//  鼠标 x 保留三位小数；误差用 4 位有效数字，过大或过小时改用科学计数法
+const formatReadoutX = (value) => {
+    const text = value.toFixed(3);
+    return text === '-0.000' ? '0.000' : text;
+};
+
+const errorToHtml = (value) => {
+    if (!Number.isFinite(value)) return '—';
+    if (value === 0) return '0';
+
+    if (value >= 1e6 || value < 1e-4) {
+        let exponent = Math.floor(Math.log10(value));
+        let mantissa = Number((value / Math.pow(10, exponent)).toPrecision(4));
+        //  四舍五入可能把 9.999 进位成 10，需要顺带修正指数
+        if (mantissa >= 10) {
+            mantissa /= 10;
+            exponent += 1;
+        }
+        return `${mantissa}×10<sup>${exponent}</sup>`;
+    }
+
+    return Number(value.toPrecision(4)).toString();
+};
+
+function hideReadout() {
+    if (els.overlay) els.overlay.classList.add('is-hidden');
+    if (els.readout) els.readout.classList.add('is-hidden');
+}
+
+function updateReadout() {
+    if (!ggb || !pointerPosition || !els.overlay || !els.readout) {
+        hideReadout();
+        return;
+    }
+
+    const def = FUNCTIONS[state.key];
+    if (!def.isValidBasePoint(state.a)) {
+        hideReadout();
+        return;
+    }
+
+    const viewport = getViewport(ggb);
+    const hostRect = els.graphHost.getBoundingClientRect();
+    if (!viewport || hostRect.width === 0 || hostRect.height === 0) {
+        hideReadout();
+        return;
+    }
+
+    const { clientX, clientY } = pointerPosition;
+    //  等比缩放会在画板四周留白，指针在留白上时不读数
+    if (clientX < hostRect.left || clientX > hostRect.right
+        || clientY < hostRect.top || clientY > hostRect.bottom) {
+        hideReadout();
+        return;
+    }
+
+    const wrapperRect = els.graphWrapper.getBoundingClientRect();
+    const xSpan = viewport.xmax - viewport.xmin;
+    const ySpan = viewport.ymax - viewport.ymin;
+    const x = viewport.xmin + (clientX - hostRect.left) / hostRect.width * xSpan;
+    const toScreenX = (mathX) => hostRect.left - wrapperRect.left
+        + (mathX - viewport.xmin) / xSpan * hostRect.width;
+    const toScreenY = (mathY) => hostRect.top - wrapperRect.top
+        + (viewport.ymax - mathY) / ySpan * hostRect.height;
+
+    const series = taylorTerms(def, state.a, state.n);
+    const fx = def.derivativeAt(0, x);
+    //  多项式以 (x - x_0) 为变量，代入时要先把光标位置平移到展开点
+    const px = polyEval(series.map(({ coefficient }) => coefficient), x - state.a);
+    let error = Math.abs(fx - px);
+    //  P_n 在展开点处与 f 严格相等，避免把浮点误差显示成 1e-16
+    if (Math.abs(x - state.a) < 1e-9) error = 0;
+
+    const screenX = toScreenX(x);
+    if (Number.isFinite(fx) && Number.isFinite(px)) {
+        const yFunction = toScreenY(fx);
+        const yPolynomial = toScreenY(px);
+        const segment = els.errorSegment;
+        segment.setAttribute('x1', String(screenX));
+        segment.setAttribute('x2', String(screenX));
+        segment.setAttribute('y1', String(yFunction));
+        segment.setAttribute('y2', String(yPolynomial));
+        els.errorDotFunction.setAttribute('cx', String(screenX));
+        els.errorDotFunction.setAttribute('cy', String(yFunction));
+        els.errorDotPolynomial.setAttribute('cx', String(screenX));
+        els.errorDotPolynomial.setAttribute('cy', String(yPolynomial));
+        els.overlay.classList.remove('is-hidden');
+    } else {
+        error = NaN;
+        els.overlay.classList.add('is-hidden');
+    }
+
+    els.readoutDegree.textContent = String(state.n);
+    els.readoutX.textContent = formatReadoutX(x);
+    els.readoutRelation.textContent = Number.isFinite(error) ? (error === 0 ? '=' : '≈') : '';
+    els.readoutError.innerHTML = errorToHtml(error);
+    els.readout.classList.remove('is-hidden');
+
+    //  卡片默认放在光标右下方，贴近边缘时翻到另一侧
+    const pointerX = clientX - wrapperRect.left;
+    const pointerY = clientY - wrapperRect.top;
+    const offset = 16;
+    const width = els.readout.offsetWidth;
+    const height = els.readout.offsetHeight;
+    let left = pointerX + offset;
+    let top = pointerY + offset;
+    if (left + width > wrapperRect.width - 8) left = pointerX - width - offset;
+    if (top + height > wrapperRect.height - 8) top = pointerY - height - offset;
+    els.readout.style.left = `${Math.max(8, left)}px`;
+    els.readout.style.top = `${Math.max(8, top)}px`;
+}
+
+function bindGraphReadout() {
+    const wrapper = els.graphWrapper;
+
+    //  捕获阶段监听，避免 GeoGebra 内部的事件处理影响读数
+    wrapper.addEventListener('pointermove', (event) => {
+        pointerPosition = { clientX: event.clientX, clientY: event.clientY };
+        if (pointerFrameId !== null) return;
+        pointerFrameId = requestAnimationFrame(() => {
+            pointerFrameId = null;
+            updateReadout();
+        });
+    }, true);
+
+    wrapper.addEventListener('pointerleave', () => {
+        pointerPosition = null;
+        hideReadout();
+    });
+
+    //  滚轮缩放会改变坐标映射，先隐藏，等下一次移动重新计算
+    wrapper.addEventListener('wheel', hideReadout, { passive: true });
+}
+
 /* ============================== 初始化 ============================== */
 
 function handleResize() {
@@ -606,6 +874,8 @@ function handleResize() {
     resizeTimer = setTimeout(() => {
         resizeTimer = null;
         fitApplet();
+        //  画板缩放后屏幕坐标映射变了，指针没动也要重算读数
+        updateReadout();
     }, 150);
 }
 
@@ -626,6 +896,7 @@ function bindEvents() {
 
     els.resetButton.addEventListener('click', resetParams);
     window.addEventListener('resize', handleResize);
+    bindGraphReadout();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
